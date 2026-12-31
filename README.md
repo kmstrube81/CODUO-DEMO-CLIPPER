@@ -21,7 +21,7 @@ starts, so its killcam is included. A clip can't cross from one map to another.
 
 To adjust one of the best moments, tick it and open **Manual**: its first and last kills are
 already marked. With several ticked, the earliest one is marked. Once you change the marks or add
-the clip, the original is unticked, so only your version is recorded.
+the clip, all best moments are unticked, so only your own clips are recorded.
 
 You need Windows 11, the game, and the demo's map and mod. (Windows 10 mostly can't record one
 program's sound.) Nothing else has to be installed.

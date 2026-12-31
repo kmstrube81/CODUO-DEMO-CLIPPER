@@ -333,16 +333,15 @@ class App:
                    key=lambda m: (m.map, m.start), default=None)
 
     def _replace_original(self):
-        """Unticks the moment being adjusted, so it is not recorded next to the new version."""
+        """Unticks every moment once the marks taken from one are used, so that only the clips
+        made by hand are recorded."""
         if self.original in self.ticked:
-            self.ticked.discard(self.original)
-            if self.moment_list.exists(str(self.original)):
-                self.moment_list.set(str(self.original), "tick", UNTICKED)
-            self._say(f"Moment #{self.original} is no longer ticked, because you are making your "
-                      "own version. Press Add clip to keep that one.")
-            # The other ticked moments must not replace these marks.
-            rest = self._earliest_ticked()
-            self.marked_moment = rest.number if rest else None
+            for number in self.ticked:
+                if self.moment_list.exists(str(number)):
+                    self.moment_list.set(str(number), "tick", UNTICKED)
+            self._say("Best moments are no longer ticked, because you are making your own clip. "
+                      "Press Add clip to keep it.")
+            self.ticked.clear()
             self._update()
         self.original = None
 
