@@ -24,11 +24,19 @@ downloaded except PyInstaller. To rebuild FFmpeg itself, see `third_party/ffmpeg
 
 ## Making a release
 
-1. Raise `version` in `pyproject.toml`, run the tests, commit, and tag the commit.
-2. Run `build.py app`, and try the zip on a real demo.
-3. Push the tag, create the release from it, and attach the zip.
+GitHub Actions tests and builds every push (`.github/workflows/build.yml`). To release:
+
+1. Raise `version` in `pyproject.toml`, run `tests/full_check.py`, and try the program on a real
+   demo, which GitHub cannot do.
+2. Commit, then tag that commit with `v` and the version, and push both:
+
+       git tag v0.1.0-beta.1
+       git push origin main v0.1.0-beta.1
+
+The release appears a few minutes later with the zip attached. A version with a hyphen, such as
+`0.1.0-beta.1`, is marked as a pre-release.
 
 GitHub adds a "Source code" archive of the tagged commit to every release. The licences need it:
-it holds this project's source and the complete source of FFmpeg and x264. So always release from
-the exact commit you built, never delete `third_party`, and don't move those files to Git LFS,
-which GitHub leaves out of the archive by default.
+it holds this project's source and the complete source of FFmpeg and x264. So never delete
+`third_party`, and don't move those files to Git LFS, which GitHub leaves out of the archive by
+default.
