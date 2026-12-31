@@ -69,7 +69,8 @@ class App:
         self.root, self.settings = root, Settings.load()
         self.session = self.worker = None
         self.ticked, self.manual, self.marks = set(), [], {}
-        self.marked_moment = None               # the ticked moment the marks were last set to
+        self.marked_moment = None               # the ticked moment the marks were last set for
+        self.original = None                    # the moment the marks still come from
         self.messages, self.dropped = queue.Queue(), []
         self.closing = False
         root.title("UO Demo Clipper")
@@ -242,6 +243,7 @@ class App:
             self._say("Wait for the current job to finish first.")
             return
         self.session, self.manual, self.marks, self.marked_moment = None, [], {}, None
+        self.original = None
         self.ticked.clear()
         self._fill()
         self.about["text"] = f"Reading {Path(path).name}..."
@@ -301,6 +303,8 @@ class App:
     def _toggle(self, row):
         if row and not self.worker:
             self.ticked ^= {int(row)}
+            if int(row) == self.marked_moment:
+                self.marked_moment = None       # ticking it again marks it afresh
             self.moment_list.set(row, "tick", TICKED if int(row) in self.ticked else UNTICKED)
             self._update()
 
@@ -319,19 +323,38 @@ class App:
 
     def _mark(self, kind):
         row = self.event_list.focus()
-        if row.isdigit():
+        if row.isdigit() and self.marks.get(kind) != int(row):
             self.marks[kind] = int(row)
+            self._replace_original()
             self._show_marks()
+
+    def _earliest_ticked(self):
+        return min((self.session.moment(n) for n in self.ticked),
+                   key=lambda m: (m.map, m.start), default=None)
+
+    def _replace_original(self):
+        """Unticks the moment being adjusted, so it is not recorded next to the new version."""
+        if self.original in self.ticked:
+            self.ticked.discard(self.original)
+            if self.moment_list.exists(str(self.original)):
+                self.moment_list.set(str(self.original), "tick", UNTICKED)
+            self._say(f"Moment #{self.original} is no longer ticked, because you are making your "
+                      "own version. Press Add clip to keep that one.")
+            # The other ticked moments must not replace these marks.
+            rest = self._earliest_ticked()
+            self.marked_moment = rest.number if rest else None
+            self._update()
+        self.original = None
 
     def _tab_changed(self):
         """Entering Manual marks the earliest ticked moment, unless that was already done and
         the marks have been adjusted since."""
         if self.tabs.index("current") != 1 or not self.ticked:
             return
-        moment = min((self.session.moment(n) for n in self.ticked), key=lambda m: (m.map, m.start))
+        moment = self._earliest_ticked()
         if self.marks and moment.number == self.marked_moment:
             return
-        self.marked_moment = moment.number
+        self.marked_moment = self.original = moment.number
         self.marks = dict(zip((START, END), moment_events(self.session.events, moment)))
         self._show_marks()
         self.root.after_idle(self._scroll_to, str(self.marks[START]))
@@ -367,6 +390,7 @@ class App:
         if self.pending and not any((c.map, c.start, c.end) == (
                 self.pending.map, self.pending.start, self.pending.end) for c in self.manual):
             self.manual.append(self.pending)
+        self._replace_original()
         self.marks = {}
         self._show_marks()
         self._fill_clips()
@@ -443,8 +467,9 @@ class App:
 
     def _preview(self):
         clips, session, game = self._chosen(), self.session, self.settings.game or None
-        self._say(f"Previewing {len(clips)} clip(s) full screen. Press Space for the next clip "
-                  "or Esc to stop.")
+        self._say("Previewing full screen. Press Esc to stop." if len(clips) == 1 else
+                  f"Previewing {len(clips)} clips full screen, one after another. Press Space to "
+                  "skip one or Esc to stop.")
 
         def work():
             return session.preview(

@@ -9,8 +9,8 @@ It finds the best moments, plays them in your installed game in the background a
    is unknown, because the program is not signed.
 2. Pick a demo from the list, or drop one on the window.
 3. Tick moments under **Best moments**, or make your own clips under **Manual**.
-4. Press **Preview** to watch the chosen clips full screen in the game. Space goes to the next
-   clip and Esc stops. Nothing is recorded.
+4. Press **Preview** to watch the chosen clips full screen in the game. They play one
+   after another; Space skips one and Esc stops. Nothing is recorded.
 5. Check the output folder, choose which versions to make and press **Record**. The full quality
    original is always made.
 
@@ -20,7 +20,8 @@ before it, and one ending on a kill stops 3 seconds after. A round ends just bef
 starts, so its killcam is included. A clip can't cross from one map to another.
 
 To adjust one of the best moments, tick it and open **Manual**: its first and last kills are
-already marked. With several ticked, the earliest one is marked.
+already marked. With several ticked, the earliest one is marked. Once you change the marks or add
+the clip, the original is unticked, so only your version is recorded.
 
 You need Windows 11, the game, and the demo's map and mod. (Windows 10 mostly can't record one
 program's sound.) Nothing else has to be installed.

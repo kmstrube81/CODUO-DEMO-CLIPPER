@@ -17,6 +17,7 @@ WINDOW_CLASS = "CoD:United Offensive Multiplayer"
 CONSOLE_CLASS = "CoD United Offensive WinConsole"
 STARTED, ENDED = b"cvar set cl_ingame 1", b"CL_Shutdown"
 TO_MENU = b"cvar set cl_ingame 0"   # instead of ENDED, if a key press cancelled "nextdemo quit"
+NEXT = f"execing {CLIP}".encode()     # going on to a queued clip
 LOADED, FAILED = b"CL_InitCGame:", b"ERROR:"
 
 _user = ctypes.WinDLL("user32", use_last_error=True)
@@ -83,6 +84,7 @@ class Game:
     def __init__(self, install, mod, home, size, preview=False):
         self.install, self.mod, self.home, self.size = install, mod, home, size
         self.preview, self._held = preview, set()
+        self.clip, self.clips = 1, 1        # the one playing, and how many are queued in all
         self.folder = home / (mod or "uo")
         self.process = self.window = self.started = self.ended = None
         self._log, self._pending, self._loaded = None, b"", False
@@ -92,13 +94,24 @@ class Game:
     def clip_path(self):
         return self.folder / "demos" / f"{CLIP}.dm_3"
 
+    def after(self, number):
+        """What the game does when a clip ends: play the next one, or quit."""
+        return f"exec {CLIP}{number + 1}.cfg" if number < self.clips else "quit"
+
+    def enqueue(self, number, write):
+        """Adds a later clip, even while the game runs. write(path) creates its demo."""
+        write(self.clip_path.with_name(f"{CLIP}{number}.dm_3"))
+        # Written last: until it exists the game cannot go on to this clip.
+        (self.folder / f"{CLIP}{number}.cfg").write_text(
+            f'set nextdemo "{self.after(number)}"\ndemo {CLIP}{number}\n', "ascii")
+
     def command(self):
         settings = {"fs_homepath": self.home}
         if self.mod:
             settings["fs_game"] = self.mod
         settings |= {"r_fullscreen": int(self.preview), "r_mode": -1, "r_customwidth": self.size[0],
                      "r_customheight": self.size[1], "com_maxfps": 125, "cg_drawfps": 0,
-                     "logfile": 2, "nextdemo": "quit"}
+                     "logfile": 2, "nextdemo": self.after(1)}
         return [str(self.install / EXE),
                 *(str(x) for k, v in settings.items() for x in ("+set", k, v)), "+demo", CLIP]
 
@@ -207,7 +220,10 @@ class Game:
             if line.startswith(FAILED) and self.ended is None:
                 raise GameError("the game could not play the clip: "
                                 + line[len(FAILED):].decode("latin1").strip()[:200])
-            if line.startswith(LOADED):
+            if line.startswith(NEXT):
+                self.clip += 1
+                self.started, self.ended, self._loaded = None, None, False
+            elif line.startswith(LOADED):
                 self._loaded = True
             elif self._loaded and self.started is None and STARTED in line:
                 self.started = now

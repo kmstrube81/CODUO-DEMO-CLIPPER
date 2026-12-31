@@ -115,7 +115,7 @@ def _say(text):
 
 def _preview(args):
     session, clips = _clips(args)
-    print("Press Space for the next clip or Esc to stop.")
+    print("Press Esc to stop." if len(clips) == 1 else "Press Space to skip a clip or Esc to stop.")
     session.preview(clips, game=args.game, say=_say)
 
 
