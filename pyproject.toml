@@ -1,0 +1,21 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "uoclip"
+version = "0.1.0"
+description = "Find and cut clips from Call of Duty: United Offensive 1.51 demos"
+requires-python = ">=3.10"
+license = "AGPL-3.0-or-later"
+license-files = ["LICENSE", "NOTICE.md"]
+dependencies = []
+
+[project.scripts]
+uoclip = "uoclip.cli:main"
+
+[tool.setuptools]
+packages = ["uoclip"]
+
+[tool.setuptools.package-data]
+uoclip = ["data/*.json"]
