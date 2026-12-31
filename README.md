@@ -1,10 +1,12 @@
 # CoD:UO Demo Clipper
 
-Finds the best moments in Call of Duty: United Offensive 1.51 demos (`.dm_3`) and cuts them
-into short demos. Recording and exporting video are planned; see `PROMPT.md`.
+Finds the best moments in Call of Duty: United Offensive 1.51 demos (`.dm_3`), cuts them into
+short demos, and records them as MP4 videos using your installed game. See `PROMPT.md` for what
+is planned.
 
     python -m uoclip moments game.dm_3
     python -m uoclip moments game.dm_3 --cut 1,3
+    python -m uoclip record game.dm_3 --pick 1
     python -m uoclip info game.dm_3
     python -m uoclip cut game.dm_3 clip.dm_3 1:35 2:05 --map 2
 
@@ -19,6 +21,19 @@ adds those nobody was watching, `--recorder` keeps only the recording player's, 
 `--player NAME` picks one player. Only Search and Destroy is supported so far.
 
 To change the scoring, run `python -m uoclip config` and edit the `uoclip.toml` it writes.
+
+## Recording
+
+Recording needs Windows 10 build 20348 or later (any Windows 11), the demo's map and mod
+installed, and FFmpeg 8.1 or later in `tools/ffmpeg`, on the PATH or given with `--ffmpeg`.
+
+The game opens in the background with keyboard and mouse input blocked, plays the clip and
+closes. You can keep using the PC, but its picture must fit your desktop. The default is the
+largest size that does, up to 1080 lines: 4:3 on a 4:3 desktop, otherwise 16:9. `--size 1024x576`
+picks another.
+
+The game runs with a temporary home folder, so your config, demos and screenshots are not
+touched. Only one copy of the game can run at a time.
 
 ## Tests
 

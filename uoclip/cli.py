@@ -6,7 +6,7 @@ from pathlib import Path
 from . import config
 from .cutter import cut
 from .demo import Demo
-from .errors import ConfigError, CutError, DemoError
+from .errors import CaptureError, ConfigError, CutError, DemoError, GameError
 from .moments import find_moments
 
 
@@ -63,10 +63,38 @@ def _show(m, several_maps):
           f"{', '.join(m.reasons) or 'kill'}  [{view}{same}]")
 
 
-def _moments(args):
+def _find(args):
     settings = args.config or (config.FILENAME if os.path.exists(config.FILENAME) else None)
-    demo = Demo(args.demo)
-    report = find_moments(demo, config.load(settings))
+    return find_moments(Demo(args.demo), config.load(settings))
+
+
+def _size(text):
+    try:
+        width, height = (int(n) for n in text.lower().split("x"))
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a size like 1280x720") from None
+    if not (320 <= width <= 7680 and 240 <= height <= 4320) or width % 2 or height % 2:
+        raise argparse.ArgumentTypeError("sizes must be even numbers, at least 320x240")
+    return width, height
+
+
+def _record(args):
+    from .record import record              # needs Windows
+    moments = _find(args).moments
+    if not 1 <= args.pick <= len(moments):
+        raise CutError(f"choose a moment from 1 to {len(moments)}")
+    m = moments[args.pick - 1]
+    _show(m, True)
+    output = Path(args.out) / f"{Path(args.demo).stem}_{args.pick:03}.mp4"
+    done = record(args.demo, output, m.start, m.end, m.map, game=args.game, ffmpeg=args.ffmpeg,
+                  size=args.size, overwrite=args.force, say=lambda text: print(text, flush=True))
+    print(f"Wrote {done.path}: {done.seconds:.1f} seconds, {done.size[0]}x{done.size[1]}")
+    if done.silent:
+        print("Note: the recording is silent. Is the game's volume turned down?")
+
+
+def _moments(args):
+    report = _find(args)
     moments = report.moments
     if args.cut:
         if max(args.cut) > len(moments) or min(args.cut) < 1:
@@ -142,12 +170,26 @@ def main(argv=None):
     p.add_argument("--out", default="clips", help="folder for --cut (default: clips)")
     p.add_argument("--force", action="store_true", help="replace existing clips")
     p.set_defaults(run=_moments)
+    p = commands.add_parser("record", help="play one moment in the game and save it as an MP4")
+    p.add_argument("demo")
+    p.add_argument("--pick", type=int, required=True, metavar="N", help="number from 'moments'")
+    p.add_argument("--out", default="videos", help="output folder (default: videos)")
+    p.add_argument("--size", type=_size, help="e.g. 1024x576 (default: largest that fits the "
+                                              "desktop, 4:3 or 16:9 to match its shape)")
+    p.add_argument("--game", help="game folder, if it is not found automatically")
+    p.add_argument("--ffmpeg", help="path to ffmpeg.exe, version 8.1 or later")
+    p.add_argument("--config", help=f"settings file (default: {config.FILENAME} if present)")
+    p.add_argument("--force", action="store_true", help="replace an existing video")
+    p.set_defaults(run=_record)
     p = commands.add_parser("config", help=f"write {config.FILENAME}, to change the scoring")
     p.set_defaults(run=_config)
     args = parser.parse_args(argv)
     try:
         args.run(args)
-    except (DemoError, CutError, ConfigError) as e:
+    except (DemoError, CutError, ConfigError, GameError, CaptureError) as e:
         print(f"Error: {_printable(str(e))}", file=sys.stderr)
+        return 1
+    except KeyboardInterrupt:
+        print("Stopped.", file=sys.stderr)
         return 1
     return 0
