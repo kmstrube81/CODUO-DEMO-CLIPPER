@@ -35,6 +35,12 @@ class Session:
         return clip_between(first, last, self.sections[first.map - 1].seconds,
                             self.settings["clip"])
 
+    def preview(self, clips, *, game=None, say=print, progress=lambda done, total: None):
+        """Shows clips full screen in the game, without recording."""
+        from .playback import preview                       # needs Windows
+        with keep_awake():
+            return preview(self.path, self.sections, clips, game, say, progress)
+
     def record(self, clips, folder, presets, *, game=None, ffmpeg=None, size=None,
                overwrite=False, say=print, progress=lambda done, total: None):
         """Records and exports each clip. Returns a list of batch results."""

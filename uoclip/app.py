@@ -10,7 +10,7 @@ from tkinter import filedialog, messagebox, ttk
 from . import config, stop
 from .dropfiles import accept_drops
 from .errors import CaptureError, ConfigError, CutError, DemoError, GameError
-from .events import END, KILL, START
+from .events import END, KILL, START, moment_events
 from .game import desktop_size, fit_size
 from .install import find_game
 from .session import Session
@@ -69,6 +69,7 @@ class App:
         self.root, self.settings = root, Settings.load()
         self.session = self.worker = None
         self.ticked, self.manual, self.marks = set(), [], {}
+        self.marked_moment = None               # the ticked moment the marks were last set to
         self.messages, self.dropped = queue.Queue(), []
         self.closing = False
         root.title("UO Demo Clipper")
@@ -112,6 +113,7 @@ class App:
         self._build_moments()
         self._build_manual()
         self._build_bottom()
+        self.tabs.bind("<<NotebookTabChanged>>", lambda e: self._tab_changed())
 
     def _list(self, parent, columns, **options):
         frame = ttk.Frame(parent)
@@ -201,6 +203,9 @@ class App:
         self.record_button = ttk.Button(row, text="Record", command=self._record,
                                         state="disabled")
         self.record_button.pack(side="left")
+        self.preview_button = ttk.Button(row, text="Preview", command=self._preview,
+                                         state="disabled")
+        self.preview_button.pack(side="left", padx=(6, 0))
         self.cancel_button = ttk.Button(row, text="Cancel", command=self._cancel,
                                         state="disabled")
         self.cancel_button.pack(side="left", padx=6)
@@ -236,7 +241,7 @@ class App:
         if self.worker:
             self._say("Wait for the current job to finish first.")
             return
-        self.session, self.manual, self.marks = None, [], {}
+        self.session, self.manual, self.marks, self.marked_moment = None, [], {}, None
         self.ticked.clear()
         self._fill()
         self.about["text"] = f"Reading {Path(path).name}..."
@@ -318,6 +323,28 @@ class App:
             self.marks[kind] = int(row)
             self._show_marks()
 
+    def _tab_changed(self):
+        """Entering Manual marks the earliest ticked moment, unless that was already done and
+        the marks have been adjusted since."""
+        if self.tabs.index("current") != 1 or not self.ticked:
+            return
+        moment = min((self.session.moment(n) for n in self.ticked), key=lambda m: (m.map, m.start))
+        if self.marks and moment.number == self.marked_moment:
+            return
+        self.marked_moment = moment.number
+        self.marks = dict(zip((START, END), moment_events(self.session.events, moment)))
+        self._show_marks()
+        self.root.after_idle(self._scroll_to, str(self.marks[START]))
+
+    def _scroll_to(self, row):
+        """Puts a line at the top of the event list."""
+        tree = self.event_list
+        if tree.exists(row):
+            tree.item(tree.parent(row), open=True)
+            lines = [line for group in tree.get_children() for line in (
+                group, *(tree.get_children(group) if tree.item(group, "open") else ()))]
+            tree.yview_moveto(lines.index(row) / len(lines))
+
     def _show_marks(self):
         tree = self.event_list
         for group in tree.get_children():
@@ -364,7 +391,8 @@ class App:
     def _update(self):
         n = len(self._chosen())
         self.record_button["text"] = f"Record {n} clip{'s' * (n != 1)}" if n else "Record"
-        self.record_button["state"] = "normal" if n and not self.worker else "disabled"
+        for button in self.record_button, self.preview_button:
+            button["state"] = "normal" if n and not self.worker else "disabled"
 
     # Recording
 
@@ -412,6 +440,23 @@ class App:
                   f"{self.recording_to}")
         for r in failed:
             self._say(f"  problem: {r.error}")
+
+    def _preview(self):
+        clips, session, game = self._chosen(), self.session, self.settings.game or None
+        self._say(f"Previewing {len(clips)} clip(s) full screen. Press Space for the next clip "
+                  "or Esc to stop.")
+
+        def work():
+            return session.preview(
+                clips, game=game, say=lambda text: self.messages.put(("say", text)),
+                progress=lambda done, total: self.messages.put(("progress", (done, total))))
+        self._start(work, self._previewed)
+        self.cancel_button["state"] = "normal"
+
+    def _previewed(self, result, error):
+        self.cancel_button["state"] = "disabled"
+        self.bar["value"] = 0
+        self._say(f"Preview stopped: {error}" if error else "Preview finished.")
 
     def _cancel(self):
         stop.requested.set()

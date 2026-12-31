@@ -9,13 +9,18 @@ It finds the best moments, plays them in your installed game in the background a
    is unknown, because the program is not signed.
 2. Pick a demo from the list, or drop one on the window.
 3. Tick moments under **Best moments**, or make your own clips under **Manual**.
-4. Check the output folder, choose which versions to make and press **Record**. The full quality
+4. Press **Preview** to watch the chosen clips full screen in the game. Space goes to the next
+   clip and Esc stops. Nothing is recorded.
+5. Check the output folder, choose which versions to make and press **Record**. The full quality
    original is always made.
 
 Under **Manual**, every round start, round end and kill is listed. Set one as the start and
 another as the end. Round starts and ends are exact. A clip starting on a kill begins 5 seconds
 before it, and one ending on a kill stops 3 seconds after. A round ends just before the next one
 starts, so its killcam is included. A clip can't cross from one map to another.
+
+To adjust one of the best moments, tick it and open **Manual**: its first and last kills are
+already marked. With several ticked, the earliest one is marked.
 
 You need Windows 11, the game, and the demo's map and mod. (Windows 10 mostly can't record one
 program's sound.) Nothing else has to be installed.
@@ -26,6 +31,7 @@ program's sound.) Nothing else has to be installed.
 
     uoclip moments game.dm_3
     uoclip moments game.dm_3 --cut 1,3
+    uoclip preview game.dm_3 --pick 1,3
     uoclip record game.dm_3 --pick 1,3 --preset discord,instagram
     uoclip events game.dm_3
     uoclip record game.dm_3 --from 11 --to 14

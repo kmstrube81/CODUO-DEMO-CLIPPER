@@ -1,8 +1,9 @@
 import unittest
+from types import SimpleNamespace
 
 from uoclip import stop
 from uoclip.errors import CutError
-from uoclip.events import clip_between, list_events
+from uoclip.events import clip_between, list_events, moment_events
 from uoclip.rounds import ALLIES, Kill, Round
 
 CLIP = {"lead": 5.0, "tail": 3.0}
@@ -43,6 +44,12 @@ class EventsTest(unittest.TestCase):
         self.assertEqual(self.clip(6, 6, 81.0), (1, 75.0, 81.0))
         with self.assertRaisesRegex(CutError, "different maps"):
             self.clip(5, 9)
+
+    def test_finds_a_moments_kills_even_at_the_same_time(self):
+        kills = [kill(5), kill(5), kill(9)]
+        events = list_events([Round(1, "mp_a", "sd", 0, 1, 0.0, 30.0, kills=kills)])
+        self.assertEqual(moment_events(events, SimpleNamespace(kills=kills[1:])), (3, 4))
+        self.assertEqual(moment_events(events, SimpleNamespace(kills=kills[:1])), (2, 2))
 
     def test_rejects_bad_ranges(self):
         with self.assertRaisesRegex(CutError, "after the start"):

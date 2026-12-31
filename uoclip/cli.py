@@ -94,7 +94,7 @@ def _open(args):
     return session
 
 
-def _record(args):
+def _clips(args):
     session = _open(args)
     if args.pick and (args.start or args.end) or not args.pick and not (args.start and args.end):
         raise CutError("give either --pick, or both --from and --to")
@@ -106,9 +106,23 @@ def _record(args):
         clips = [session.clip(args.start, args.end)]
         c = clips[0]
         print(f"map {c.map} {_clock(c.start)}-{_clock(c.end)}  {_printable(c.text)}")
+    return session, clips
+
+
+def _say(text):
+    print(_printable(text), flush=True)
+
+
+def _preview(args):
+    session, clips = _clips(args)
+    print("Press Space for the next clip or Esc to stop.")
+    session.preview(clips, game=args.game, say=_say)
+
+
+def _record(args):
+    session, clips = _clips(args)
     results = session.record(clips, args.out, args.preset, game=args.game, ffmpeg=args.ffmpeg,
-                             size=args.size, overwrite=args.force,
-                             say=lambda text: print(_printable(text), flush=True))
+                             size=args.size, overwrite=args.force, say=_say)
     print("\nFinished:")
     for r in results:
         for path in r.files:
@@ -208,21 +222,26 @@ def main(argv=None):
     p.add_argument("demo")
     p.add_argument("--config", help=f"settings file (default: {config.FILENAME} if present)")
     p.set_defaults(run=_events)
-    p = commands.add_parser("record", help="play moments in the game and save them as videos")
-    p.add_argument("demo")
-    p.add_argument("--pick", type=_numbers, metavar="N,N",
-                   help="numbers from 'moments'")
-    p.add_argument("--from", dest="start", type=int, metavar="N",
-                   help="instead of --pick: start at this number from 'events'")
-    p.add_argument("--to", dest="end", type=int, metavar="N", help="and end at this one")
+    choose = argparse.ArgumentParser(add_help=False)
+    choose.add_argument("demo")
+    choose.add_argument("--pick", type=_numbers, metavar="N,N", help="numbers from 'moments'")
+    choose.add_argument("--from", dest="start", type=int, metavar="N",
+                        help="instead of --pick: start at this number from 'events'")
+    choose.add_argument("--to", dest="end", type=int, metavar="N", help="and end at this one")
+    choose.add_argument("--game", help="game folder, if it is not found automatically")
+    choose.add_argument("--config",
+                        help=f"settings file (default: {config.FILENAME} if present)")
+    p = commands.add_parser("preview", parents=[choose],
+                            help="watch moments full screen in the game, without recording")
+    p.set_defaults(run=_preview)
+    p = commands.add_parser("record", parents=[choose],
+                            help="play moments in the game and save them as videos")
     p.add_argument("--preset", type=_presets, default=[], metavar="NAME,NAME",
                    help=f"also make versions for sharing: {', '.join(PRESETS)}")
     p.add_argument("--out", default="videos", help="output folder (default: videos)")
     p.add_argument("--size", type=_size, help="e.g. 1024x576 (default: largest that fits the "
                                               "desktop, 4:3 or 16:9 to match its shape)")
-    p.add_argument("--game", help="game folder, if it is not found automatically")
     p.add_argument("--ffmpeg", help="path to ffmpeg.exe, version 8.1 or later")
-    p.add_argument("--config", help=f"settings file (default: {config.FILENAME} if present)")
     p.add_argument("--force", action="store_true", help="record and export again, replacing videos")
     p.set_defaults(run=_record)
     p = commands.add_parser("config", help=f"write {config.FILENAME}, to change the scoring")

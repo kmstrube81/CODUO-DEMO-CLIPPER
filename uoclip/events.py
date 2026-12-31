@@ -19,6 +19,7 @@ class Event:
     t: float                    # seconds from the start of the map
     text: str
     on_screen: bool = False     # a kill seen through the killer's eyes
+    kill: object = None
 
 
 @dataclass
@@ -34,8 +35,9 @@ class Clip:
 def list_events(rounds):
     out = []
 
-    def add(kind, r, t, text, on_screen=False):
-        out.append(Event(len(out) + 1, kind, r.map, r.map_name, r.number, t, text, on_screen))
+    def add(kind, r, t, text, on_screen=False, kill=None):
+        out.append(Event(len(out) + 1, kind, r.map, r.map_name, r.number, t, text, on_screen,
+                         kill))
 
     for r in rounds:
         name = f"Round {r.number}" if r.number else "Start of the recording"
@@ -46,10 +48,17 @@ def list_events(rounds):
             text = (f"{killer} killed {k.victim_name}" if k.attacker != k.victim
                     else f"{k.victim_name} died")
             add(KILL, r, k.t, f"{text} ({cause})" + (" - killcam" if k.replay else ""),
-                k.on_screen)
+                k.on_screen, k)
         won = f" ({_WINNER[r.winner]})" if r.winner in _WINNER else ""
         add(END, r, r.end, f"Round {r.number} ends{won}")
     return out
+
+
+def moment_events(events, moment):
+    """The numbers of a moment's first and last kill."""
+    first, last = (next(e.number for e in events if e.kill is k)
+                   for k in (moment.kills[0], moment.kills[-1]))
+    return first, last
 
 
 def clip_between(first, last, map_seconds, clip):

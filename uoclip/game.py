@@ -1,4 +1,4 @@
-"""Plays a clip in the real game, in the background. Windows only.
+"""Plays a clip in the real game: in the background, or full screen as a preview. Windows only.
 
 The game gets a private, temporary home folder (fs_homepath). It reads the player's settings
 from the install but saves its config, log and downloads in the temporary one.
@@ -16,6 +16,7 @@ CLIP = "uoclip"
 WINDOW_CLASS = "CoD:United Offensive Multiplayer"
 CONSOLE_CLASS = "CoD United Offensive WinConsole"
 STARTED, ENDED = b"cvar set cl_ingame 1", b"CL_Shutdown"
+TO_MENU = b"cvar set cl_ingame 0"   # instead of ENDED, if a key press cancelled "nextdemo quit"
 LOADED, FAILED = b"CL_InitCGame:", b"ERROR:"
 
 _user = ctypes.WinDLL("user32", use_last_error=True)
@@ -38,6 +39,7 @@ _user.SetProcessDPIAware()
 
 GWL_STYLE, WS_POPUP, WS_FRAME = -16, -0x80000000, 0x00CF0000
 WM_CLOSE, WM_COMMAND, ID_NO = 0x10, 0x111, 7
+SPACE, ESCAPE = 0x20, 0x1B
 HWND_BOTTOM, SWP_QUIET = 1, 0x0010 | 0x0020 | 0x0400    # no activate, new frame, no size limit
 
 
@@ -78,8 +80,9 @@ def _enumerate(function, *args):
 class Game:
     """One run of the game. Use as a context manager, so it is always closed."""
 
-    def __init__(self, install, mod, home, size):
+    def __init__(self, install, mod, home, size, preview=False):
         self.install, self.mod, self.home, self.size = install, mod, home, size
+        self.preview, self._held = preview, set()
         self.folder = home / (mod or "uo")
         self.process = self.window = self.started = self.ended = None
         self._log, self._pending, self._loaded = None, b"", False
@@ -93,7 +96,7 @@ class Game:
         settings = {"fs_homepath": self.home}
         if self.mod:
             settings["fs_game"] = self.mod
-        settings |= {"r_fullscreen": 0, "r_mode": -1, "r_customwidth": self.size[0],
+        settings |= {"r_fullscreen": int(self.preview), "r_mode": -1, "r_customwidth": self.size[0],
                      "r_customheight": self.size[1], "com_maxfps": 125, "cg_drawfps": 0,
                      "logfile": 2, "nextdemo": "quit"}
         return [str(self.install / EXE),
@@ -103,9 +106,10 @@ class Game:
         if _user.FindWindowW(WINDOW_CLASS, None):
             raise NotReadyError("United Offensive is already running; close it first")
         self._previous = _user.GetForegroundWindow()
-        _user.LockSetForegroundWindow(1)    # stops the game taking focus; clicks still work
         startup = subprocess.STARTUPINFO()
-        startup.dwFlags, startup.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 4  # no activate
+        if not self.preview:
+            _user.LockSetForegroundWindow(1)    # stops the game taking focus; clicks still work
+            startup.dwFlags, startup.wShowWindow = subprocess.STARTF_USESHOWWINDOW, 4  # no activate
         # Stops Windows scaling the window on high-DPI screens.
         env = os.environ | {"__COMPAT_LAYER": "HighDpiAware"}
         try:
@@ -124,6 +128,16 @@ class Game:
     @property
     def running(self):
         return self.process.poll() is None
+
+    def pressed(self):
+        """SPACE or ESCAPE if it was just pressed and released in the game, otherwise None."""
+        front = _user.GetForegroundWindow()
+        if not front or _owner(front) != self.process.pid:
+            self._held = set()
+            return None
+        down = {key for key in (SPACE, ESCAPE) if _user.GetAsyncKeyState(key) & 0x8000}
+        released, self._held = self._held - down, down
+        return max(released, default=None)
 
     def poll(self):
         """Call often: tends the windows and follows the log."""
@@ -151,7 +165,12 @@ class Game:
             raise GameError(f"the game stopped with an error: {self._last_words()}")
 
     def _prepare(self, window):
-        """Blocks input, and undoes Windows shrinking the window to fit its title bar."""
+        """Blocks input, and undoes Windows shrinking the window to fit its title bar.
+        A preview only needs to be in front."""
+        if self.preview:
+            _user.SetForegroundWindow(window)
+            self.window = window
+            return
         _user.EnableWindow(window, False)
         style = _user.GetWindowLongW(window, GWL_STYLE)
         _user.SetWindowLongW(window, GWL_STYLE, style & ~WS_FRAME | WS_POPUP)
@@ -192,7 +211,7 @@ class Game:
                 self._loaded = True
             elif self._loaded and self.started is None and STARTED in line:
                 self.started = now
-            elif self.started and self.ended is None and ENDED in line:
+            elif self.started and self.ended is None and (ENDED in line or TO_MENU in line):
                 self.ended = now
 
     def _last_words(self):
@@ -212,6 +231,10 @@ class Game:
             self._log = None
         if self.process is None or not self.running:
             return
+        if self.preview and self.window:
+            # A key used while the game is told to quit would garble its "quit" command.
+            _user.EnableWindow(self.window, False)
+            time.sleep(0.1)
         for h in _enumerate(_user.EnumWindows):
             if _owner(h) == self.process.pid:
                 _user.PostMessageW(h, WM_CLOSE, 0, 0)
