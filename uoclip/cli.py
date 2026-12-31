@@ -1,9 +1,13 @@
 import argparse
+import os
 import sys
+from pathlib import Path
 
+from . import config
 from .cutter import cut
 from .demo import Demo
-from .errors import CutError, DemoError
+from .errors import ConfigError, CutError, DemoError
+from .moments import find_moments
 
 
 def _clock(seconds):
@@ -40,6 +44,76 @@ def _cut(args):
           f"{result.snapshots} snapshots verified")
 
 
+def _numbers(text):
+    try:
+        numbers = [int(n) for n in text.split(",")]
+    except ValueError:
+        raise argparse.ArgumentTypeError(f"{text!r} is not a list like 1,3,4") from None
+    return list(dict.fromkeys(numbers))
+
+
+def _show(m, several_maps):
+    view = "killcam" if m.killcam else "live"
+    if not m.on_screen:
+        view += ", OFF SCREEN"
+    same = f"; same kill as #{m.same_as.number}" if m.same_as else ""
+    where = f"map {m.map} " if several_maps else ""
+    print(f"{m.number:4}  {m.score:5.0f}  {where}{_clock(m.start):>5}-{_clock(m.end):<5}  "
+          f"r{m.round:<2}  {_printable(m.player):24.24}  "
+          f"{', '.join(m.reasons) or 'kill'}  [{view}{same}]")
+
+
+def _moments(args):
+    settings = args.config or (config.FILENAME if os.path.exists(config.FILENAME) else None)
+    demo = Demo(args.demo)
+    report = find_moments(demo, config.load(settings))
+    moments = report.moments
+    if args.cut:
+        if max(args.cut) > len(moments) or min(args.cut) < 1:
+            raise CutError(f"choose moments from 1 to {len(moments)}")
+        folder = Path(args.out)
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+        except OSError as e:
+            raise CutError(f"cannot create the output folder: {e.strerror}") from e
+        for n in args.cut:
+            m = moments[n - 1]
+            output = folder / f"{Path(args.demo).stem}_{n:03}.dm_3"
+            cut(args.demo, output, m.start, m.end, m.map, args.force)
+            print(f"Wrote {output}")
+        return
+    chosen = [m for m in moments if (args.all or m.on_screen)
+              and (not args.recorder or m.recorder)
+              and args.player.lower() in m.player.lower()]
+    several_maps = len({m.map for m in moments}) > 1
+    print("   #  score  time" + " " * (15 if several_maps else 9) + "round/player")
+    for m in chosen[:args.top]:
+        _show(m, several_maps)
+    if not chosen:
+        print("No moments match.")
+    if len(chosen) > args.top:
+        print(f"{len(chosen) - args.top} more; use --top to see them.")
+    hidden = sum(not m.on_screen for m in moments)
+    if hidden and not args.all:
+        print(f"{hidden} moments happened off screen; use --all to include them.")
+    if report.warmup_rounds:
+        print(f"Skipped {report.warmup_rounds} warm-up round(s), which had kills but no result.")
+    for number, gametype in report.unsupported:
+        print(f"Skipped map {number}: gametype {_printable(gametype)!r} is not supported yet, "
+              "only sd.")
+
+
+def _config(args):
+    try:
+        with open(config.FILENAME, "x", encoding="utf-8") as f:
+            f.write(config.default_text())
+    except FileExistsError:
+        raise ConfigError(f"{config.FILENAME} already exists here") from None
+    except OSError as e:
+        raise ConfigError(f"cannot write {config.FILENAME}: {e.strerror}") from e
+    print(f"Wrote {config.FILENAME}. It is used whenever you run uoclip from this folder.")
+
+
 def main(argv=None):
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
@@ -57,10 +131,23 @@ def main(argv=None):
     p.add_argument("--map", type=int, help="map number from 'info'; needed if there are several")
     p.add_argument("--force", action="store_true", help="replace an existing output file")
     p.set_defaults(run=_cut)
+    p = commands.add_parser("moments", help="rank a demo's moments, and cut them by number")
+    p.add_argument("demo")
+    p.add_argument("--top", type=int, default=20, help="how many to list (default 20)")
+    p.add_argument("--all", action="store_true", help="include moments nobody was watching")
+    p.add_argument("--recorder", action="store_true", help="only the recording player's own")
+    p.add_argument("--player", default="", help="only players whose name contains this")
+    p.add_argument("--config", help=f"settings file (default: {config.FILENAME} if present)")
+    p.add_argument("--cut", type=_numbers, metavar="N,N", help="cut these moments")
+    p.add_argument("--out", default="clips", help="folder for --cut (default: clips)")
+    p.add_argument("--force", action="store_true", help="replace existing clips")
+    p.set_defaults(run=_moments)
+    p = commands.add_parser("config", help=f"write {config.FILENAME}, to change the scoring")
+    p.set_defaults(run=_config)
     args = parser.parse_args(argv)
     try:
         args.run(args)
-    except (DemoError, CutError) as e:
+    except (DemoError, CutError, ConfigError) as e:
         print(f"Error: {_printable(str(e))}", file=sys.stderr)
         return 1
     return 0

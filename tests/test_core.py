@@ -33,10 +33,10 @@ def fields(empty, index, **values):
     return new
 
 
-def gamestate(seq, name, baseline):
+def gamestate(seq, name, baseline, gametype="sd"):
     w = Writer(b"\2")
     w.long(0)
-    for i, text in ((0, f"\\mapname\\{name}\\g_gametype\\sd\\protocol\\22"),
+    for i, text in ((0, f"\\mapname\\{name}\\g_gametype\\{gametype}\\protocol\\22"),
                     (1, "\\fs_game\\testmod"), (7, "kar98k_mp bar_mp")):
         w.byte(3)
         w.short(i)

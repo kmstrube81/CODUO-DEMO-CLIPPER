@@ -29,34 +29,45 @@ def _cause(parm, weapons):
     return names[index] if 0 <= index < len(names) else "unknown"
 
 
-def kills(demo):
-    decoder = Decoder()
-    for m in demo.messages(decoder):
+class KillTracker:
+    """Finds new kills in each message. Feed it every message, in order."""
+
+    def __init__(self, decoder):
+        self.decoder = decoder
+
+    def feed(self, m):
         if m.gamestate:
-            start, round_number, seen, active = None, 0, set(), {}
-            weapons = decoder.cs.get(CS_WEAPONS, "").split()
-            continue
+            self.start, self.round, self.seen, self.active = None, 0, set(), {}
+            self.weapons = self.decoder.cs.get(CS_WEAPONS, "").split()
+            return
         for command in m.commands:
             if command == "n":
-                round_number, seen, active = round_number + 1, set(), {}
+                self.round, self.seen, self.active = self.round + 1, set(), {}
         snap = m.snap
         if not snap:
-            continue
-        if start is None:
-            start = snap.t
+            return
+        if self.start is None:
+            self.start = snap.t
         now, pov = {}, snap.ps["f"][PLAYER_INDEX["clientNum"]]
         for n, entity in snap.ents.items():
             if entity[_TYPE] != EV_OBITUARY_ENTITY:
                 continue
             victim, attacker, parm = key = entity[_VICTIM], entity[_ATTACKER], entity[_PARM]
             now[n] = key
-            if active.get(n) == key:
+            if self.active.get(n) == key:
                 continue
             names = [player_name(snap.cl[c]) if c in snap.cl else None for c in (attacker, victim)]
-            yield dict(map=decoder.map_index + 1, t=round((snap.t - start) / 1000, 3),
-                       round=round_number, attacker=attacker, attacker_name=names[0],
-                       victim=victim, victim_name=names[1], cause=_cause(parm, weapons),
-                       pov=pov, on_pov=pov == attacker, recorder=decoder.client,
-                       replay=key in seen)
-            seen.add(key)
-        active = now
+            yield dict(map=self.decoder.map_index + 1, t=round((snap.t - self.start) / 1000, 3),
+                       round=self.round, attacker=attacker, attacker_name=names[0],
+                       victim=victim, victim_name=names[1], cause=_cause(parm, self.weapons),
+                       pov=pov, on_pov=pov == attacker, recorder=self.decoder.client,
+                       replay=key in self.seen)
+            self.seen.add(key)
+        self.active = now
+
+
+def kills(demo):
+    decoder = Decoder()
+    tracker = KillTracker(decoder)
+    for m in demo.messages(decoder):
+        yield from tracker.feed(m)

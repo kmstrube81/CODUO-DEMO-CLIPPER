@@ -1,7 +1,8 @@
 """Checks uoclip against reference/ on real demos: python tests/full_check.py [demo ...]
 
-Every demo in the project folder is used by default. Jobs run in parallel.
+Every demo in the project folder is used by default. Jobs run in parallel, at low priority.
 """
+import ctypes
 import functools
 import os
 import struct
@@ -20,10 +21,12 @@ import cut as ref_cut                                                   # noqa: 
 import kills as ref_kills                                               # noqa: E402
 import uocut as ref                                                     # noqa: E402
 from uoclip import codec                                                # noqa: E402
-from uoclip.bitstream import Reader, Writer, deflate                    # noqa: E402
+from uoclip.bitstream import Reader, Writer, deflate, inflate                    # noqa: E402
 from uoclip.codec import read_snapshot, write_snapshot                  # noqa: E402
 from uoclip.cutter import build_clip                                    # noqa: E402
-from uoclip.demo import SVC_EOF, TRAILER, Decoder, Demo, encode_gamestate   # noqa: E402
+from uoclip.demo import (SVC_EOF, SVC_GAMESTATE, TRAILER, Decoder, Demo,    # noqa: E402
+                         encode_gamestate)
+from uoclip.rounds import rounds                                        # noqa: E402
 from uoclip.kills import kills                                          # noqa: E402
 
 
@@ -33,14 +36,13 @@ def check(condition, *details):
 
 
 def sections(path):
-    """Each map load as stand-alone demo bytes (the reference assumes one map)."""
-    demo, parts = Demo(path), []
-    decoder = Decoder(snapshots=False)
-    for m in demo.messages(decoder):
-        if m.gamestate:
-            parts.append(bytearray())
-        parts[-1] += struct.pack("<ii", m.seq, len(m.payload)) + m.payload
-    return [bytes(p) + TRAILER for p in parts]
+    """Each map load as a list of records (the reference assumes one map)."""
+    parts = []
+    for seq, payload in Demo(path).records():
+        if inflate(payload[4:8])[0] == SVC_GAMESTATE:
+            parts.append([])
+        parts[-1].append(struct.pack("<ii", seq, len(payload)) + payload)
+    return parts
 
 
 def decode(path):
@@ -150,12 +152,29 @@ def kill_list(path):
     with tempfile.TemporaryDirectory() as folder:
         for number, data in enumerate(parts, 1):
             part = Path(folder, "part.dm_3")
-            part.write_bytes(data)
+            part.write_bytes(b"".join(data) + TRAILER)
             mine = [{k: v for k, v in x.items() if k != "map"} for x in new if x["map"] == number]
             check(mine == list(ref_kills.kills(str(part))), number)
     live = [x for x in new if not x["replay"]]
     return (f"{len(new)} identical on {len(parts)} map(s): {len(live)} live, "
             f"{sum(x['on_pov'] for x in live)} on screen, {len(new) - len(live)} replays")
+
+
+def round_state(path):
+    """Whoever dies was counted alive, and a team's last death leaves nobody."""
+    checked = total = 0
+    for r in rounds(Demo(path)):
+        total += 1
+        check(r.result in (None, "SD_ROUNDDRAW") or r.winner in (1, 2), r.map, r.number, "winner")
+        if r.number and r.result:
+            for k in r.live:
+                check(any(k.victim in alive for alive in k.alive.values()), r.map, r.number, k.t)
+        if r.number and r.result in ("SD_ALLIESHAVEBEENELIMINATED", "SD_AXISHAVEBEENELIMINATED"):
+            last = [k for k in r.live if k.t <= r.result_time][-1]
+            check(last.alive[3 - r.winner] == {last.victim}, r.map, r.number, "last alive")
+            check(r.result_time - last.t < 0.2, r.map, r.number, "last kill time")
+            checked += 1
+    return f"{checked} eliminations consistent, of {total} rounds"
 
 
 def clip(path, number, length, part):
@@ -165,13 +184,25 @@ def clip(path, number, length, part):
                   "end": (max(0, length - 12), length + 60)}[part]
     with tempfile.TemporaryDirectory() as folder:
         source, out = str(Path(folder, "in.dm_3")), str(Path(folder, "out.dm_3"))
-        Path(source).write_bytes(data)
+        if part == "start":
+            data = data[:1000]              # plenty, and the reference verifier reads it all
+        Path(source).write_bytes(b"".join(data) + TRAILER)
         span = ref_cut.cut(source, out, start, end)
         mine, result = build_clip(Demo(path), start, end, number)
         check(mine == Path(out).read_bytes(), number, start, end)
-        if part == "start":                 # it rereads everything; the bytes match anyway
+        if part == "start":
             check(ref_cut.verify(source, out, *span) == result.snapshots)
     return f"map {number} {part}: identical, {result.snapshots} snapshots"
+
+
+def yield_to_other_programs():
+    if sys.platform == "win32":
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetCurrentProcess.restype = ctypes.c_void_p
+        kernel.SetPriorityClass.argtypes = ctypes.c_void_p, ctypes.c_uint32
+        kernel.SetPriorityClass(kernel.GetCurrentProcess(), 0x40)      # IDLE_PRIORITY_CLASS
+    else:
+        os.nice(19)
 
 
 def run(job):
@@ -185,12 +216,13 @@ def main():
     if not paths:
         print("No demos found.")
         return 1
-    jobs = [(kind, p, ()) for p in paths for kind in (reencode, decode, kill_list)]
+    jobs = [(kind, p, ()) for p in paths for kind in (reencode, decode, kill_list, round_state)]
     jobs += [(clip, p, (s.number, s.seconds, part)) for p in paths for s in Demo(p).maps()
              for part in ("start", "middle", "end")]
     jobs.sort(key=lambda j: -os.path.getsize(j[1]))         # longest first
     failed = 0
-    with ProcessPoolExecutor(min(len(jobs), os.cpu_count() or 1)) as pool:
+    workers = max(1, (os.cpu_count() or 2) - 1)
+    with ProcessPoolExecutor(workers, initializer=yield_to_other_programs) as pool:
         waiting = {pool.submit(run, j): j for j in jobs}
         for future in as_completed(waiting):
             kind, path, _ = waiting[future]

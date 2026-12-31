@@ -1,4 +1,6 @@
 *.dm_3
+/uoclip.toml
+/clips/
 __pycache__/
 *.py[cod]
 *.egg-info/

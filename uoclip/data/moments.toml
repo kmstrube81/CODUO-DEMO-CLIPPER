@@ -1,0 +1,32 @@
+# How moments are found and ranked. Scores only matter relative to each other.
+# Anything you delete from your own copy goes back to its default.
+
+[clip]
+lead = 5.0                  # seconds before the first kill
+tail = 3.0                  # seconds after the last kill
+max_length = 45.0           # longest gap between a moment's first and last kill
+
+[find]
+multikill_gap = 10.0        # kills this close together are one moment
+clutch_min_opponents = 2    # 2 = count 1v2 and up
+chat_window = 8.0           # seconds of chat to look at after the last kill
+chat_min_players = 2        # fewer people talking than this is not a reaction
+praise = ["ns", "nice", "nice shot", "wow", "omg", "wtf", "holy", "sick", "damn", "gj", "wp", "hax"]
+pistols = ["colt_mp", "luger_mp", "webley_mp", "tt33_mp"]
+
+[score]
+kill = 10                   # each kill
+multikill_2 = 20            # added once for this many kills
+multikill_3 = 50
+multikill_4 = 90
+multikill_5 = 140           # five or more
+headshot = 8                # each
+melee = 25                  # each
+grenade = 15                # each
+pistol = 8                  # each
+round_haul = 5              # each on-screen kill past two by one player in a round
+round_win = 15              # the kill that ended the round
+clutch_per_opponent = 20    # a won 1v3 adds this three times
+chat_per_player = 4         # each person talking, up to five
+praise = 5                  # each person praising, up to five
+repeat_killcam = 0.5        # multiplies a killcam whose live kill was also on screen
