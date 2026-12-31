@@ -30,3 +30,8 @@ clutch_per_opponent = 20    # a won 1v3 adds this three times
 chat_per_player = 4         # each person talking, up to five
 praise = 5                  # each person praising, up to five
 repeat_killcam = 0.5        # multiplies a killcam whose live kill was also on screen
+
+[export]
+discord_mb = 20             # largest Discord video: 20 without Nitro, 50 with Nitro Basic
+instagram_fps = 30
+feed_top = 5                # instagram-crop: kill feed's distance from the top, in percent

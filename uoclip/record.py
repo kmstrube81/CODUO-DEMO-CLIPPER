@@ -1,5 +1,4 @@
 """Records part of a demo: cut, play, capture, trim."""
-import os
 import shutil
 import tempfile
 import time
@@ -7,12 +6,13 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .audio import SoundRecorder
-from .capture import WindowRecorder, export, find_ffmpeg
+from .capture import WindowRecorder
 from .cutter import cut
-from .demo import Demo
-from .errors import CaptureError, GameError
+from .errors import CaptureError, GameError, NotReadyError
+from .export import save_master
+from .ffmpeg import find_ffmpeg
 from .game import Game, desktop_size, fit_size
-from .install import check_map, check_mod, find_game
+from .install import check_map, check_mod, find_game, quiet_hints
 
 LOAD_TIMEOUT, END_TIMEOUT = 90, 20
 TRIM = 0.2                      # the first frames are still settling
@@ -23,46 +23,45 @@ SOUND_DELAY = 0.095
 
 
 @dataclass
-class Recording:
-    path: Path
-    seconds: float
+class Recorder:
+    """Records clips from one demo with the same settings."""
+    source: str
+    sections: list              # the demo's maps
+    install: Path
+    ffmpeg: str
     size: tuple
-    silent: bool
+
+    def record(self, map_number, start, end, output, say=lambda text: None):
+        section = self.sections[map_number - 1]
+        check_mod(self.install, section.mod)
+        check_map(self.install, section.mod, section.map)
+        if shutil.disk_usage(tempfile.gettempdir()).free < FREE_SPACE:
+            raise NotReadyError("less than 1 GB of disk space is free")
+        work = Path(tempfile.mkdtemp(prefix="uoclip-"))
+        try:
+            player = Game(self.install, section.mod, work / "home", self.size)
+            player.clip_path.parent.mkdir(parents=True)
+            if hints := quiet_hints(self.install, section.mod):
+                path = player.folder / hints[0]
+                path.parent.mkdir(parents=True)
+                path.write_bytes(hints[1])
+            seconds = cut(self.source, player.clip_path, start, end, map_number).seconds
+            say(f"  playing {seconds:.0f} seconds in the game")
+            video, sound = _play(player, self.ffmpeg, work, seconds)
+            if sound.peak < 50:
+                say("  note: it is silent. Is the game's volume turned down?")
+            begin = player.started + TRIM
+            save_master(self.ffmpeg, video.path, begin - video.start, sound.path,
+                        begin - sound.start + SOUND_DELAY, seconds - 2 * TRIM, output)
+        except OSError as e:
+            raise CaptureError(f"cannot save the recording: {e}") from e
+        finally:
+            _remove(work)
 
 
-def record(source, output, start, end, map_number=1, *, game=None, ffmpeg=None, size=None,
-           overwrite=False, say=lambda text: None):
-    output = Path(output)
-    if output.exists() and not overwrite:
-        raise CaptureError(f"{output} already exists; use --force to replace it")
-    section = Demo(source).maps()[map_number - 1]
-    install, ffmpeg = find_game(game), find_ffmpeg(ffmpeg)
-    check_mod(install, section.mod)
-    check_map(install, section.mod, section.map)
-    size = fit_size(desktop_size(), size)
-    if shutil.disk_usage(tempfile.gettempdir()).free < FREE_SPACE:
-        raise CaptureError("less than 1 GB of disk space is free")
-    work = Path(tempfile.mkdtemp(prefix="uoclip-"))
-    part = output.with_name(output.name + ".part")
-    try:
-        output.parent.mkdir(parents=True, exist_ok=True)
-        player = Game(install, section.mod, work / "home", size)
-        player.clip_path.parent.mkdir(parents=True)
-        seconds = cut(source, player.clip_path, start, end, map_number).seconds
-        say(f"Playing {seconds:.0f} seconds in the game")
-        video, sound = _play(player, ffmpeg, work, seconds)
-        length = seconds - 2 * TRIM
-        begin = player.started + TRIM
-        say("Saving the video")
-        export(ffmpeg, video.path, begin - video.start, sound.path, begin - sound.start + SOUND_DELAY,
-               length, part)
-        os.replace(part, output)
-        return Recording(output, length, size, sound.peak < 50)
-    except OSError as e:
-        raise CaptureError(f"cannot save the recording: {e}") from e
-    finally:
-        part.unlink(missing_ok=True)
-        _remove(work)
+def recorder(source, sections, game=None, ffmpeg=None, size=None):
+    return Recorder(source, sections, find_game(game), find_ffmpeg(ffmpeg),
+                    fit_size(desktop_size(), size))
 
 
 def _play(player, ffmpeg, work, seconds):

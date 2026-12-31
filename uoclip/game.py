@@ -9,7 +9,7 @@ import os
 import subprocess
 import time
 
-from .errors import GameError
+from .errors import GameError, NotReadyError
 from .install import EXE
 
 CLIP = "uoclip"
@@ -49,7 +49,7 @@ def fit_size(desktop, wanted=None):
     """The game silently uses a small mode instead of one that does not fit the desktop."""
     if wanted:
         if wanted[0] > desktop[0] or wanted[1] > desktop[1]:
-            raise GameError(f"{wanted[0]}x{wanted[1]} does not fit your {desktop[0]}x{desktop[1]} "
+            raise NotReadyError(f"{wanted[0]}x{wanted[1]} does not fit your {desktop[0]}x{desktop[1]} "
                             "desktop, and the game needs it to")
         return wanted
     width, height = (4, 3) if desktop[0] < desktop[1] * 1.5 else (16, 9)
@@ -101,7 +101,7 @@ class Game:
 
     def __enter__(self):
         if _user.FindWindowW(WINDOW_CLASS, None):
-            raise GameError("United Offensive is already running; close it first")
+            raise NotReadyError("United Offensive is already running; close it first")
         self._previous = _user.GetForegroundWindow()
         _user.LockSetForegroundWindow(1)    # stops the game taking focus; clicks still work
         startup = subprocess.STARTUPINFO()
@@ -114,7 +114,7 @@ class Game:
         except OSError as e:
             _user.LockSetForegroundWindow(2)
             if e.winerror == 740:
-                raise GameError(f"{EXE} is set to run as administrator; turn that off") from e
+                raise NotReadyError(f"{EXE} is set to run as administrator; turn that off") from e
             raise GameError(f"cannot start the game: {e.strerror}") from e
         return self
 

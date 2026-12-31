@@ -6,7 +6,7 @@ is planned.
 
     python -m uoclip moments game.dm_3
     python -m uoclip moments game.dm_3 --cut 1,3
-    python -m uoclip record game.dm_3 --pick 1
+    python -m uoclip record game.dm_3 --pick 1,3 --preset discord,instagram
     python -m uoclip info game.dm_3
     python -m uoclip cut game.dm_3 clip.dm_3 1:35 2:05 --map 2
 
@@ -32,8 +32,20 @@ closes. You can keep using the PC, but its picture must fit your desktop. The de
 largest size that does, up to 1080 lines: 4:3 on a 4:3 desktop, otherwise 16:9. `--size 1024x576`
 picks another.
 
+Each moment is kept at full quality in `videos`, named after its place in the demo, plus one
+file per preset:
+
+- `discord`: the same picture, never over a size limit (20 MB unless you change it).
+- `instagram`: vertical, with the whole picture over a blurred background.
+- `instagram-crop`: vertical, zoomed to fill the screen, with the kill feed on top.
+
+A clip that fails is tried once more and then skipped. Running the same command again makes only
+what is missing; `--force` redoes everything. The size limit, Instagram frame
+rate and kill feed position are in the `[export]` part of `uoclip.toml`.
+
 The game runs with a temporary home folder, so your config, demos and screenshots are not
-touched. Only one copy of the game can run at a time.
+touched. Only one copy of the game can run at a time. The PC is kept awake until
+the videos are finished.
 
 ## Tests
 

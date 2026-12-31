@@ -14,5 +14,9 @@ class GameError(Exception):
     """The game is missing something, or did not play the clip."""
 
 
+class NotReadyError(GameError):
+    """Something must change before the clip can play, so trying again is pointless."""
+
+
 class CaptureError(Exception):
     """The video or sound could not be recorded."""

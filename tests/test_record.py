@@ -6,7 +6,7 @@ from pathlib import Path
 
 from uoclip.audio import FRAME, RATE, Timeline
 from uoclip.capture import first_frame_time
-from uoclip.errors import CaptureError, GameError
+from uoclip.errors import CaptureError, CutError, GameError, NotReadyError
 from uoclip.install import check_map, check_mod, find_game
 
 
@@ -102,6 +102,19 @@ class GameTest(unittest.TestCase):
         self.assertTrue(width <= 1366 and height <= 768 and not width % 2 and not height % 2)
         with self.assertRaises(GameError):
             fit((1024, 768), (1280, 720))
+
+    def test_keep_awake_is_released(self):
+        import ctypes
+        from uoclip.awake import keep_awake
+
+        def state():                    # what all programs together currently ask for
+            flags = ctypes.c_ulong()
+            ctypes.windll.powrprof.CallNtPowerInformation(16, None, 0, ctypes.byref(flags), 4)
+            return flags.value
+        before = state()
+        with keep_awake():
+            self.assertEqual(state() & 3, 3)
+        self.assertEqual(state(), before)
 
     def test_command_uses_the_private_home(self):
         command = self.game.command()
