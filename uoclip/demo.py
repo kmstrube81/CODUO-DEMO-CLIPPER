@@ -7,7 +7,8 @@ from .codec import SVC_SNAPSHOT, Snapshot, read_entity, read_snapshot
 from .errors import DemoError
 from .tables import EMPTY_ENTITY
 
-SVC_NOP, SVC_GAMESTATE, SVC_CONFIGSTRING, SVC_BASELINE, SVC_COMMAND, SVC_EOF = 1, 2, 3, 4, 5, 8
+SVC_NOP, SVC_GAMESTATE, SVC_CONFIGSTRING, SVC_BASELINE = 1, 2, 3, 4
+SVC_COMMAND, SVC_DOWNLOAD, SVC_EOF = 5, 6, 8
 PROTOCOL = "22"
 TRAILER = b"\xff" * 8
 
@@ -52,7 +53,7 @@ class Decoder:
         m.seq, m.payload, m.raw = seq, payload, inflate(payload[4:])
         m.commands, m.snap, m.snap_offset = [], None, None
         m.gamestate = m.missing_base = False
-        r = Reader(m.raw)
+        r, downloads = Reader(m.raw), []
         while (op := r.byte()) != SVC_EOF:
             if op == SVC_NOP:
                 continue
@@ -81,9 +82,37 @@ class Decoder:
                     self.ring[seq] = m.snap
                     for old in [k for k in self.ring if not seq - HISTORY < k <= seq]:
                         del self.ring[old]
+            elif op == SVC_DOWNLOAD:
+                start = r.pos - 1
+                self._skip_download(r)
+                downloads.append((start, r.pos))
             else:
                 raise DemoError(f"unknown message type {op}")
+        if downloads:
+            self._remove(m, downloads)
         return m
+
+    @staticmethod
+    def _remove(m, spans):
+        """Takes downloads out of a message, so a clip can never make the game fetch a file."""
+        kept, at = [], 0
+        for start, end in spans:
+            kept.append(m.raw[at:start])
+            at = end
+        kept.append(m.raw[at:])
+        m.raw = b"".join(kept)
+        m.payload = m.payload[:4] + deflate(m.raw)
+        if m.snap_offset is not None:               # downloads come before the snapshot
+            m.snap_offset -= sum(end - start for start, end in spans)
+
+    @staticmethod
+    def _skip_download(r):
+        """The server telling the game to fetch a missing map or mod from a web address."""
+        if r.short() != -1:
+            raise DemoError("a file download from the game server is not supported")
+        r.string()                                  # address
+        r.long()                                    # size
+        r.long()                                    # 1 = disconnect while downloading
 
     def _set_cs(self, index, text):
         if not 0 <= index < MAX_CONFIGSTRINGS:

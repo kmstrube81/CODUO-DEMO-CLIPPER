@@ -238,6 +238,32 @@ class Cutting(Base):
         cut(path, out, 1, 3, 1)
         self.assertIn("value35", [cs.get(20) for _, _, cs in self.states(out)])
 
+    def with_downloads(self, op):
+        """The demo with a download in front of what each tenth message holds."""
+        out, pos = b"", 0
+        while pos < len(DEMO) - 8:
+            seq, size = struct.unpack_from("<ii", DEMO, pos)
+            raw = inflate(DEMO[pos + 12:pos + 8 + size])
+            out += record(seq, op + raw if seq % 10 == 5 and raw[0] != 2 else raw)
+            pos += 8 + size
+        return self.write("downloads.dm_3", out + TRAILER)
+
+    def test_downloads_are_read_but_never_copied(self):
+        redirect = (b"\6" + struct.pack("<h", -1) + b"http://x.test/a.pk3\0"
+                    + struct.pack("<ii", 9, 1))
+        path, clean = self.with_downloads(redirect * 2), self.write("clean.dm_3", DEMO)
+        self.assertEqual([s.snapshots for s in Demo(path).maps()], [FRAMES, FRAMES])
+        for start, end in ((1, 6), (3.27, 10)):
+            data, _ = build_clip(Demo(path), start, end, 1)
+            self.assertEqual(data, build_clip(Demo(clean), start, end, 1)[0])
+        for _, payload in Demo(self.write("clip.dm_3", data)).records():
+            self.assertNotIn(b"http", inflate(payload[4:]))
+
+    def test_other_downloads_are_refused(self):
+        path = self.with_downloads(b"\6" + struct.pack("<hih", 0, 5, 2) + b"ab")
+        with self.assertRaisesRegex(DemoError, "file download"):
+            Demo(path).maps()
+
     def test_random_damage_fails_cleanly(self):
         rng, rejected = random.Random(4), 0
         source = make_demo(["mp_one"])
