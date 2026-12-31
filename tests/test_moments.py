@@ -151,14 +151,14 @@ class WholeDemo(unittest.TestCase):
         self.assertEqual(r.kills[0].alive, {AXIS: {1}, ALLIES: {2}})
 
     def test_report(self):
-        report = find_moments(Demo(self.path), CONFIG)
+        report = find_moments(list(rounds(Demo(self.path))), CONFIG)
         self.assertEqual([(m.number, m.killcam, m.on_screen) for m in report.moments],
                          [(1, False, True), (2, True, True)])
         self.assertEqual(report.warmup_rounds, 1)
 
     def test_other_gametypes_are_declined(self):
         self.path.write_bytes(match_demo("tdm"))
-        report = find_moments(Demo(self.path), CONFIG)
+        report = find_moments(list(rounds(Demo(self.path))), CONFIG)
         self.assertEqual((report.moments, report.unsupported), ([], [(1, "tdm")]))
 
     def test_command_line_cut(self):

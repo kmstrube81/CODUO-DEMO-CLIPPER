@@ -1,7 +1,7 @@
 """Finds and ranks clip-worthy moments in S&D rounds."""
 from dataclasses import dataclass, field
 
-from .rounds import ALLIES, AXIS, rounds
+from .rounds import ALLIES, AXIS
 
 GRENADES = {"MOD_GRENADE", "MOD_GRENADE_SPLASH"}
 MULTIKILL_NAMES = {2: "double kill", 3: "triple kill", 4: "quad kill"}
@@ -163,10 +163,10 @@ def round_moments(r, config):
     return out
 
 
-def find_moments(demo, config):
-    report, everything = Report([]), list(rounds(demo))
-    last_round = {r.map: r.number for r in everything}
-    for r in everything:
+def find_moments(rounds, config):
+    report = Report([])
+    last_round = {r.map: r.number for r in rounds}
+    for r in rounds:
         if r.gametype != "sd":
             if (r.map, r.gametype) not in report.unsupported:
                 report.unsupported.append((r.map, r.gametype))

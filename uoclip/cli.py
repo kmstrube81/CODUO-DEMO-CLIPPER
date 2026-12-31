@@ -4,14 +4,11 @@ import sys
 from pathlib import Path
 
 from . import config
-from .awake import keep_awake
-from .batch import base_name, run_batch
 from .cutter import cut
 from .demo import Demo
 from .errors import CaptureError, ConfigError, CutError, DemoError, GameError
 from .export import PRESETS
-from .kills import kills
-from .moments import find_moments
+from .session import Session
 
 
 def _clock(seconds):
@@ -90,28 +87,28 @@ def _presets(text):
     return names
 
 
+def _open(args):
+    session = Session(args.demo, _settings(args))
+    if session.truncated:
+        print("Note: the recording ends abruptly, but everything before that is usable.")
+    return session
+
+
 def _record(args):
-    from .record import TRIM, recorder      # needs Windows
-    settings, demo = _settings(args), Demo(args.demo)
-    moments = find_moments(demo, settings).moments
-    if max(args.pick) > len(moments) or min(args.pick) < 1:
-        raise CutError(f"choose moments from 1 to {len(moments)}")
-    chosen = [moments[n - 1] for n in args.pick]
-    for m in chosen:
-        _show(m, True)
-    maker = recorder(args.demo, demo.maps(), args.game, args.ffmpeg, args.size)
-    deaths = [(k["map"], k["t"]) for k in kills(demo)] if "instagram-crop" in args.preset else []
-
-    def say(text):
-        print(_printable(text), flush=True)
-
-    with keep_awake():
-        results = run_batch(
-            chosen, lambda m: base_name(args.demo, m), Path(args.out), args.preset,
-            record=lambda m, path: maker.record(m.map, m.start, m.end, path, say),
-            ffmpeg=maker.ffmpeg, settings=settings["export"],
-            kill_times=lambda m: [t - m.start - TRIM for number, t in deaths if number == m.map],
-            overwrite=args.force, say=say)
+    session = _open(args)
+    if args.pick and (args.start or args.end) or not args.pick and not (args.start and args.end):
+        raise CutError("give either --pick, or both --from and --to")
+    if args.pick:
+        clips = [session.moment(n) for n in args.pick]
+        for m in clips:
+            _show(m, True)
+    else:
+        clips = [session.clip(args.start, args.end)]
+        c = clips[0]
+        print(f"map {c.map} {_clock(c.start)}-{_clock(c.end)}  {_printable(c.text)}")
+    results = session.record(clips, args.out, args.preset, game=args.game, ffmpeg=args.ffmpeg,
+                             size=args.size, overwrite=args.force,
+                             say=lambda text: print(_printable(text), flush=True))
     print("\nFinished:")
     for r in results:
         for path in r.files:
@@ -121,20 +118,29 @@ def _record(args):
     return any(r.error for r in results)
 
 
+def _events(args):
+    shown = None
+    for e in _open(args).events:
+        if (e.map, e.round) != shown:
+            print(f"Map {e.map} ({_printable(e.map_name)}), round {e.round}")
+            shown = e.map, e.round
+        print(f"{e.number:5}  {_clock(e.t):>5}  {'*' if e.on_screen else ' '} "
+              f"{_printable(e.text)}")
+    print("* = seen through the killer's eyes")
+
+
 def _moments(args):
-    report = find_moments(Demo(args.demo), _settings(args))
-    moments = report.moments
+    session = _open(args)
+    report, moments = session.report, session.moments
     if args.cut:
-        if max(args.cut) > len(moments) or min(args.cut) < 1:
-            raise CutError(f"choose moments from 1 to {len(moments)}")
         folder = Path(args.out)
+        chosen = [session.moment(n) for n in args.cut]
         try:
             folder.mkdir(parents=True, exist_ok=True)
         except OSError as e:
             raise CutError(f"cannot create the output folder: {e.strerror}") from e
-        for n in args.cut:
-            m = moments[n - 1]
-            output = folder / f"{Path(args.demo).stem}_{n:03}.dm_3"
+        for m in chosen:
+            output = folder / f"{Path(args.demo).stem}_{m.number:03}.dm_3"
             cut(args.demo, output, m.start, m.end, m.map, args.force)
             print(f"Wrote {output}")
         return
@@ -198,10 +204,17 @@ def main(argv=None):
     p.add_argument("--out", default="clips", help="folder for --cut (default: clips)")
     p.add_argument("--force", action="store_true", help="replace existing clips")
     p.set_defaults(run=_moments)
+    p = commands.add_parser("events", help="list round starts, round ends and kills")
+    p.add_argument("demo")
+    p.add_argument("--config", help=f"settings file (default: {config.FILENAME} if present)")
+    p.set_defaults(run=_events)
     p = commands.add_parser("record", help="play moments in the game and save them as videos")
     p.add_argument("demo")
-    p.add_argument("--pick", type=_numbers, required=True, metavar="N,N",
+    p.add_argument("--pick", type=_numbers, metavar="N,N",
                    help="numbers from 'moments'")
+    p.add_argument("--from", dest="start", type=int, metavar="N",
+                   help="instead of --pick: start at this number from 'events'")
+    p.add_argument("--to", dest="end", type=int, metavar="N", help="and end at this one")
     p.add_argument("--preset", type=_presets, default=[], metavar="NAME,NAME",
                    help=f"also make versions for sharing: {', '.join(PRESETS)}")
     p.add_argument("--out", default="videos", help="output folder (default: videos)")

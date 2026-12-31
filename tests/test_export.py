@@ -95,6 +95,14 @@ class BatchTest(unittest.TestCase):
         self.run_batch(overwrite=True)
         self.assertEqual(self.calls, [2, 1, 2, 3])
 
+    def test_progress_moves_at_once_and_never_back(self):
+        for presets in ((), ("discord",)):
+            seen = []
+            self.run_batch(presets, overwrite=True,
+                           progress=lambda done, total: seen.append(done / total * 3))
+            self.assertAlmostEqual(seen[1], 0.1)
+            self.assertEqual((seen, seen[-1]), (sorted(seen), 3))
+
     def test_a_failed_preset_keeps_the_recording(self):
         with mock.patch.object(self, "preset", side_effect=CaptureError("too long")):
             result = self.run_batch()[0]

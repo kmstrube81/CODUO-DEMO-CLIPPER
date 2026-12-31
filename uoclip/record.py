@@ -13,10 +13,11 @@ from .export import save_master
 from .ffmpeg import find_ffmpeg
 from .game import Game, desktop_size, fit_size
 from .install import check_map, check_mod, find_game, quiet_hints
+from .stop import check as check_stop
 
 LOAD_TIMEOUT, END_TIMEOUT = 90, 20
 TRIM = 0.2                      # the first frames are still settling
-FREE_SPACE = 1 << 30
+FREE_SPACE, SPACE_PER_SECOND = 1 << 30, 10_000_000
 # The game plays sounds this long after drawing them (measured from muzzle flashes; the
 # recorder's own delays cancel out).
 SOUND_DELAY = 0.095
@@ -35,8 +36,9 @@ class Recorder:
         section = self.sections[map_number - 1]
         check_mod(self.install, section.mod)
         check_map(self.install, section.mod, section.map)
-        if shutil.disk_usage(tempfile.gettempdir()).free < FREE_SPACE:
-            raise NotReadyError("less than 1 GB of disk space is free")
+        needed = FREE_SPACE + (end - start) * SPACE_PER_SECOND
+        if shutil.disk_usage(tempfile.gettempdir()).free < needed:
+            raise NotReadyError(f"recording this needs {needed / 1e9:.1f} GB of free disk space")
         work = Path(tempfile.mkdtemp(prefix="uoclip-"))
         try:
             player = Game(self.install, section.mod, work / "home", self.size)
@@ -97,6 +99,7 @@ def _play(player, ffmpeg, work, seconds):
 def _wait(player, done, timeout, what, check=lambda: None):
     deadline = time.perf_counter() + timeout
     while True:
+        check_stop()
         running = player.running            # read first, so the last log lines are not missed
         player.poll()
         if done():
